@@ -34,7 +34,7 @@ jobs:
           docker run -d --name web -p 127.0.0.1:18081:80 \
             -e REACT_APP_API_BASE_URL=/api -e GRUBIFY_API_HOST=localhost grubify-frontend:ci
           check() {
-            curl --fail --silent --show-error --retry 12 --retry-connrefused \
+            curl --fail --silent --show-error --retry 12 --retry-all-errors \
               --retry-delay 2 --max-time 10 "$1"
           }
           check http://127.0.0.1:18080/health/startup | grep -Fx Healthy
