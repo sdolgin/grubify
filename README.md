@@ -1,6 +1,8 @@
 # Grubify - Food Delivery App
 
-A modern food delivery application built with React TypeScript frontend and .NET backend, designed for deployment to Azure Container Apps using Azure Developer CLI (azd).
+Grubify is a React and ASP.NET Core food ordering demo for Azure SRE Agent.
+Open the storefront with the assigned Entra account. Nginx forwards `/api/`
+over HTTPS to the internal Container App. Use synthetic orders only.
 
 ## Lab CI/CD
 
@@ -13,115 +15,61 @@ Restrict the `grubify-lab` GitHub environment to the `main` branch. Configure
 Azure OIDC for that environment and set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
 `AZURE_SUBSCRIPTION_ID`, `ACR_NAME`, `AZURE_RESOURCE_GROUP`, `API_APP_NAME` and
 `FRONTEND_APP_NAME` as environment secrets. No Azure password is required.
-The existing apps provide `GRUBIFY_API_HOST` (private API hostname),
-`REACT_APP_API_BASE_URL=/api` and the Application Insights connection string.
 The workflow updates images only. To roll back, revert the app change on
-`main`. The upstream provisioning guide below is separate.
+`main`. Infrastructure-only changes do not trigger an image deployment.
 
-## 🍕 Features
+## Reconcile an existing lab
 
-- **Modern UI**: Beautiful, responsive design inspired by popular food delivery apps
-- **Real Food Content**: Sample restaurants and food items with real images from Unsplash
-- **Complete Food Delivery Flow**: Browse restaurants → Add to cart → Checkout → Track orders
-- **Azure Container Apps**: Scalable, serverless container hosting
-- **Azure Developer CLI**: One-command deployment and management
+Use this fork's `infra/main.bicep` for the application configuration. It reads
+the current image from each existing single-container app before applying the
+resource-group module. Both apps must exist. There are no placeholder images,
+fixed release tags or separate `azd` service deployments. Do not run provisioning
+while a release is in progress.
 
-## 🏗️ Architecture
+The resource group, Consumption environment with Azure Monitor logging, registry,
+AcrPull identity, Application Insights component, Log Analytics workspace and
+action group must already exist in the same group. The Entra app registration
+must have the storefront's `/.auth/login/aad/callback` web redirect URI.
+SRE Agent, its response plan, Entra registration and role assignments remain
+separately managed. Do not run `azd down` against the shared lab.
 
-- **Frontend**: React 18 + TypeScript + Material-UI
-- **Backend**: .NET 9 Web API with RESTful endpoints
-- **Infrastructure**: Azure Container Apps + Container Registry
-- **Deployment**: Azure Developer CLI (azd)
+1. Sign in with `azd auth login`. Select the existing local environment with
+   `azd env select <name>`, or initialize one with
+   `azd env new <name> --subscription <subscription-id> --location <region>`.
+2. Set the following inputs using `azd env set KEY VALUE`. Store actual values
+   only in the ignored `.azure` environment, never in `main.parameters.json`.
 
-## 🚀 Complete Deployment Guide
+| Input | Existing resource or setting |
+| --- | --- |
+| `AZURE_RESOURCE_GROUP` | Lab resource group |
+| `CONTAINER_APP_NAME`, `FRONTEND_APP_NAME` | API and storefront names |
+| `AZURE_CONTAINER_APPS_ENVIRONMENT_NAME` | Shared Container Apps environment |
+| `AZURE_CONTAINER_REGISTRY_NAME`, `GRUBIFY_PULL_IDENTITY` | Registry and user-assigned image pull identity names |
+| `GRUBIFY_APP_INSIGHTS`, `GRUBIFY_LOG_WORKSPACE` | Monitoring resource names |
+| `GRUBIFY_ALERT_NAME`, `GRUBIFY_ACTION_GROUP` | Existing HTTP 5xx alert and action group names; keep the alert name matched to the response plan |
+| `GRUBIFY_ENTRA_CLIENT_ID`, `GRUBIFY_ENTRA_USER_ID` | Application client ID and permitted user's object ID in the lab tenant |
 
-This guide shows how to deploy Grubify with **both backend versions** (v1 with memory leak, v2 with payment failures) for testing Azure SRE Agent scenarios.
+3. Run `azd provision --preview` and review the target names, image references,
+   ingress, authentication and changes. Azure what-if can show unresolved
+   `reference()` expressions for the registry and hostnames. Compare them with
+   the existing resources. Stop if a change would replace a running image,
+   expose the API or create another app.
+4. Apply reviewed changes with `azd provision`. `azd up` is also infrastructure
+   only. A configuration change can create a revision. The API returns to the
+   normal `API_VERSION=v1` setting.
 
-## 📋 Prerequisites
+## Operational settings
 
-Before deploying Grubify, ensure you have the following tools installed and running:
+| App | Ingress | Replicas | Telemetry |
+| --- | --- | --- | --- |
+| API | Internal, 8080 | One warm instance; carts and orders are process-local | Requests and exceptions under the API Container App role |
+| Storefront | External HTTPS, Entra restricted, 80 | Zero to two | Browser page views, dependencies and errors under `grubify-frontend` |
 
-### Required Tools
-- **[Azure Developer CLI (azd)](https://learn.microsoft.com/en-us/azure/developer/azure-developer-cli/install-azd)** - Latest version
-- **[Docker Desktop](https://www.docker.com/products/docker-desktop/)** - Must be **running** before deployment
-- **[Azure CLI](https://docs.microsoft.com/en-us/cli/azure/install-azure-cli)** - For additional Azure operations
-- **Azure Subscription** - With Contributor/Owner permissions
+API startup and readiness probes use `/health/startup` and `/health/ready`.
+The storefront uses `REACT_APP_API_BASE_URL=/api` and `GRUBIFY_API_HOST` from
+the API's internal hostname. Both apps reference the `appinsights` secret,
+resolved from the existing component during deployment. No connection string
+is required in source control or GitHub Actions.
 
-### ⚠️ Important: Docker Desktop
-**Docker Desktop must be running before executing `azd up`**. The deployment will fail if Docker is not started.
-
-To start Docker Desktop:
-- **macOS/Windows**: Launch Docker Desktop application
-- **Linux**: Run `sudo systemctl start docker`
-
-Verify Docker is running:
-```bash
-open -a Docker
-docker --version
-docker ps
-```
-
-### Prerequisites
-
-## 🚀 Quick Start
-
-### 1. Prerequisites Check
-Before starting, run our prerequisites check script:
-
-```bash
-# Run the automated prerequisites check
-./scripts/check-prerequisites.sh
-
-
-### 2. Initial Azure Setup
-
-```bash
-# Clone the repository
-git clone https://github.com/dm-chelupati/grubify.git
-cd grubify
-
-# ⚠️ IMPORTANT: Start Docker Desktop before proceeding
-# Verify Docker is running
-docker ps
-
-# Login to Azure
-azd auth login
-az login --use-device-code
-
-# Initialize azd project (if not already done)
-azd init
-
-# Set Azure location
-azd env set AZURE_LOCATION eastus2
-```
-
-### 3. Deploy Infrastructure & Applications
-
-```bash
-# Deploy infrastructure and frontend first
-azd up
-```
-
-This creates:
-- **Resource Group**: `rg-grubify-app`
-- **Container Registry**: `crgrubify`
-- **Container Apps Environment**: `cae-grubify`
-- **API Container App**: `ca-grubify-api`
-- **Frontend Container App**: `ca-grubify-frontend`
-- **Log Analytics Workspace**: `log-grubify`
-
-### 6. Ready for SRE Scenarios
-
-Now you have:
-- ✅ **Frontend deployed** and working
-- ✅ **Backend deployed** and working
-- ✅ **Infrastructure configured** for testing scenarios
-
-**SRE Agent Setup:**
-1. **Create agent** - ([Azure SRE Agent Usage Guide](https://learn.microsoft.com/en-us/azure/sre-agent/usage))
-2. **Map GitHub repo** that you cloned this to: **https://github.com/dm-chelupati/grubify.git**
-3. **Connect Service Now** to your SRE agent
-4. **Setup incident handler** with custom instructions for automated diagnosis and mitigation
-5. **Simulate memory leak** using the deployed application endpoints
-6. **Create incident in Service Now** to trigger SRE agent response
-
+`grubify-http` routes HTTP, console and system logs to Log Analytics. The
+Sev3 alert watches for more than five API 5xx responses in five minutes.

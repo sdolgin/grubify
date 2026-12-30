@@ -5,15 +5,6 @@ echo "============================================="
 
 EXIT_CODE=0
 
-# Check Docker
-echo -n "Docker Desktop: "
-if docker ps > /dev/null 2>&1; then
-    echo "✅ Running"
-else
-    echo "❌ Not running - Please start Docker Desktop"
-    EXIT_CODE=1
-fi
-
 # Check Azure CLI
 echo -n "Azure CLI: "
 if az --version > /dev/null 2>&1; then
@@ -44,9 +35,9 @@ echo "============================================="
 
 if [ $EXIT_CODE -eq 0 ]; then
     echo "🎉 All prerequisites are ready!"
-    echo "You can now run: azd up"
+    echo "After configuring the lab inputs in README.md, run: azd provision --preview"
 else
-    echo "❌ Please fix the issues above before running azd up"
+    echo "❌ Please fix the issues above before previewing the lab"
 fi
 
 exit $EXIT_CODE

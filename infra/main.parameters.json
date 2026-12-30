@@ -2,20 +2,17 @@
   "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
   "contentVersion": "1.0.0.0",
   "parameters": {
-    "environmentName": {
-      "value": "${AZURE_ENV_NAME}"
-    },
-    "location": {
-      "value": "${AZURE_LOCATION}"
-    },
-    "resourceGroupName": {
-      "value": "rg-grubify-app"
-    },
-    "apiImage": {
-      "value": "${SERVICE_API_IMAGE_NAME}"
-    },
-    "frontendImage": {
-      "value": "${SERVICE_FRONTEND_IMAGE_NAME}"
-    }
+    "resourceGroupName": { "value": "${AZURE_RESOURCE_GROUP}" },
+    "apiAppName": { "value": "${CONTAINER_APP_NAME}" },
+    "frontendAppName": { "value": "${FRONTEND_APP_NAME}" },
+    "containerAppsEnvironmentName": { "value": "${AZURE_CONTAINER_APPS_ENVIRONMENT_NAME}" },
+    "registryName": { "value": "${AZURE_CONTAINER_REGISTRY_NAME}" },
+    "pullIdentityName": { "value": "${GRUBIFY_PULL_IDENTITY}" },
+    "appInsightsName": { "value": "${GRUBIFY_APP_INSIGHTS}" },
+    "workspaceName": { "value": "${GRUBIFY_LOG_WORKSPACE}" },
+    "alertName": { "value": "${GRUBIFY_ALERT_NAME}" },
+    "actionGroupName": { "value": "${GRUBIFY_ACTION_GROUP}" },
+    "entraClientId": { "value": "${GRUBIFY_ENTRA_CLIENT_ID}" },
+    "entraUserId": { "value": "${GRUBIFY_ENTRA_USER_ID}" }
   }
 }
