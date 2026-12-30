@@ -1,0 +1,121 @@
+name: Grubify lab
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - 'GrubifyApi/**'
+      - 'grubify-frontend/**'
+      - '.github/workflows/lab.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build both images
+        run: |
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t grubify-api:ci GrubifyApi
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t grubify-frontend:ci grubify-frontend
+      - name: Check API probes, restaurant data and storefront
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name api -p 127.0.0.1:18080:8080 grubify-api:ci
+          docker run -d --name web -p 127.0.0.1:18081:80 \
+            -e REACT_APP_API_BASE_URL=/api -e GRUBIFY_API_HOST=localhost grubify-frontend:ci
+          check() {
+            curl --fail --silent --show-error --retry 12 --retry-connrefused \
+              --retry-delay 2 --max-time 10 "$1"
+          }
+          check http://127.0.0.1:18080/health/startup | grep -Fx Healthy
+          check http://127.0.0.1:18080/health/ready | grep -Fx Healthy
+          check http://127.0.0.1:18080/api/restaurants | jq -e 'type == "array" and length > 0'
+          check http://127.0.0.1:18081/ | grep -Fq 'id="root"'
+      - name: Package tested images
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: docker save -o images.tar grubify-api:ci grubify-frontend:ci
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: tested-images
+          path: images.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'sdolgin/grubify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: grubify-lab
+    concurrency:
+      group: grubify-lab-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: tested-images
+      - name: Reject stale deployments
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::main has advanced. Deploy its latest commit instead."
+            exit 1
+          fi
+          docker load -i images.tar
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Push tested images and update the existing apps
+        shell: bash
+        env:
+          REGISTRY: ${{ secrets.ACR_NAME }}
+          GROUP: ${{ secrets.AZURE_RESOURCE_GROUP }}
+          API_APP: ${{ secrets.API_APP_NAME }}
+          WEB_APP: ${{ secrets.FRONTEND_APP_NAME }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          az acr login --name "$REGISTRY" --only-show-errors
+          for component in api frontend; do
+            image="$REGISTRY.azurecr.io/grubify-$component:$tag"
+            docker tag "grubify-$component:ci" "$image"
+            docker push "$image"
+          done
+          deploy() {
+            local app=$1 image="$REGISTRY.azurecr.io/grubify-$2:$tag" revision ready
+            revision=$(az containerapp update -g "$GROUP" -n "$app" --image "$image" \
+              --only-show-errors --query properties.latestRevisionName -o tsv)
+            [[ -n "$revision" ]] || { echo "::error::No revision returned for $2"; return 1; }
+            for attempt in {1..40}; do
+              ready=$(az containerapp show -g "$GROUP" -n "$app" --only-show-errors \
+                --query '[properties.latestReadyRevisionName,properties.template.containers[0].image]' -o tsv)
+              if [[ "$ready" == "$revision"$'\n'"$image" ]]; then
+                echo "$2 is ready at $GITHUB_SHA"
+                return 0
+              fi
+              sleep 10
+            done
+            echo "::error::$2 did not become ready"
+            return 1
+          }
+          deploy "$API_APP" api
+          deploy "$WEB_APP" frontend

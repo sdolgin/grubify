@@ -2,6 +2,22 @@
 
 A modern food delivery application built with React TypeScript frontend and .NET backend, designed for deployment to Azure Container Apps using Azure Developer CLI (azd).
 
+## Lab CI/CD
+
+The **Grubify lab** workflow builds and smoke-tests both images on pull requests
+to `main`. App or workflow changes pushed to `main` deploy both tested images
+to the existing Container Apps. To deploy manually, use **Actions > Grubify lab
+> Run workflow** on `main`. API revision changes reset in-memory demo data.
+
+Restrict the `grubify-lab` GitHub environment to the `main` branch. Configure
+Azure OIDC for that environment and set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_SUBSCRIPTION_ID`, `ACR_NAME`, `AZURE_RESOURCE_GROUP`, `API_APP_NAME` and
+`FRONTEND_APP_NAME` as environment secrets. No Azure password is required.
+The existing apps provide `GRUBIFY_API_HOST` (private API hostname),
+`REACT_APP_API_BASE_URL=/api` and the Application Insights connection string.
+The workflow updates images only. To roll back, revert the app change on
+`main`. The upstream provisioning guide below is separate.
+
 ## 🍕 Features
 
 - **Modern UI**: Beautiful, responsive design inspired by popular food delivery apps

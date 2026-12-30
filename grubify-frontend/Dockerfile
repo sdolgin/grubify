@@ -22,7 +22,9 @@ RUN apk add --no-cache gettext
 COPY --from=build /app/build /usr/share/nginx/html
 
 # Copy nginx config
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/nginx/templates/default.conf.template
+COPY telemetry.sh /docker-entrypoint.d/45-telemetry.sh
+RUN sed -i 's/\r$//' /docker-entrypoint.d/45-telemetry.sh && chmod +x /docker-entrypoint.d/45-telemetry.sh
 
 # Create startup script
 RUN echo '#!/bin/sh' > /docker-entrypoint.d/40-substitute-env.sh && \

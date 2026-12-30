@@ -3,6 +3,27 @@ import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
 import reportWebVitals from './reportWebVitals';
+import { ApplicationInsights } from '@microsoft/applicationinsights-web';
+
+const connectionString = document.querySelector<HTMLMetaElement>('meta[name="grubify-telemetry"]')?.content;
+if (connectionString?.startsWith('InstrumentationKey=')) {
+  const insights = new ApplicationInsights({
+    config: {
+      connectionString,
+      enableAutoRouteTracking: true,
+      enableUnhandledPromiseRejectionTracking: true,
+      disableCookiesUsage: true,
+      enableRequestHeaderTracking: false,
+      enableResponseHeaderTracking: false,
+    }
+  });
+  insights.loadAppInsights();
+  insights.addTelemetryInitializer(item => {
+    item.tags = item.tags || [];
+    item.tags['ai.cloud.role'] = 'grubify-frontend';
+  });
+  insights.trackPageView();
+}
 
 const root = ReactDOM.createRoot(
   document.getElementById('root') as HTMLElement

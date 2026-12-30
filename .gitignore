@@ -40,6 +40,8 @@ dist/
 
 # Docker
 .dockerignore
+!GrubifyApi/.dockerignore
+!grubify-frontend/.dockerignore
 
 # OS generated files
 .DS_Store
